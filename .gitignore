@@ -1,0 +1,6 @@
+.env
+venv
+__pycache__/
+docs
+todo.md
+qdrant_data

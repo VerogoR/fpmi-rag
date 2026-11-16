@@ -1,0 +1,11 @@
+langchain
+langchain-community
+langchain-qdrant
+langchain-huggingface
+langchain-openai
+qdrant-client
+pypdf
+docx2txt
+aiogram
+python-dotenv
+sentence-transformers
