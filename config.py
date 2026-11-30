@@ -14,6 +14,6 @@ LLM_BASE_URL = "https://openrouter.ai/api/v1"
 
 QDRANT_PATH = "./qdrant_data"
 COLLECTION_NAME = "course_docs"
-CHUNK_SIZE = 500
-CHUNK_OVERLAP = 100
-TOP_K = 4
+CHUNK_SIZE = 1100
+CHUNK_OVERLAP = 150
+TOP_K = 5
