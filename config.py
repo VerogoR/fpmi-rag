@@ -9,11 +9,11 @@ TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
 EMBEDDING_MODEL = "intfloat/multilingual-e5-small"
 EMBEDDING_DIM = 384
 
-LLM_MODEL = "openrouter/free"
+LLM_MODEL = "nvidia/nemotron-3.5-super-vl:free"
 LLM_BASE_URL = "https://openrouter.ai/api/v1"
 
 QDRANT_PATH = "./qdrant_data"
 COLLECTION_NAME = "course_docs"
-CHUNK_SIZE = 1100
-CHUNK_OVERLAP = 150
+CHUNK_SIZE = 2000
+CHUNK_OVERLAP = 200
 TOP_K = 5

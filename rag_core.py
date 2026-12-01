@@ -1,4 +1,6 @@
 import os
+import re
+import json
 from pathlib import Path
 from langchain_community.document_loaders import PyPDFLoader, Docx2txtLoader, TextLoader
 from langchain_text_splitters import RecursiveCharacterTextSplitter
@@ -22,6 +24,21 @@ def find_image_for_doc(doc_name: str) -> str | None:
             return str(img_path)
     return None
 
+def extract_frontmatter(content: str) -> tuple[dict, str]:
+    pattern = r'^---\s*\n(.*?)\n---\s*\n'
+    match = re.match(pattern, content, re.DOTALL)
+
+    if match:
+        frontmatter_str = match.group(1)
+        try:
+            metadata = json.loads(frontmatter_str)
+            clean_content = content[match.end():].strip()
+            return metadata, clean_content
+        except json.JSONDecodeError:
+            pass
+
+    return {}, content
+
 def load_files(file_paths: list[str]) -> list:
     all_docs = []
     for path_str in file_paths:
@@ -43,19 +60,30 @@ def load_files(file_paths: list[str]) -> list:
                 continue
 
             docs = loader.load()
-            docs = [doc for doc in docs if doc.page_content.strip()]
 
             img_path = find_image_for_doc(path.name)
             if img_path:
                 print(f"Найдено фото: {img_path}")
 
+            valid_docs = []
             for doc in docs:
-                if img_path:
-                    doc.metadata["local_image"] = img_path
+                if not doc.page_content.strip():
+                    continue
+
+                fm_metadata, clean_text = extract_frontmatter(doc.page_content)
+
+                doc.page_content = clean_text
+
+                doc.metadata.update(fm_metadata)
                 doc.metadata["source"] = path.name
 
-            all_docs.extend(docs)
-            print(f"Успешно: {len(docs)} фрагментов")
+                if img_path:
+                    doc.metadata["local_image"] = img_path
+
+                valid_docs.append(doc)
+
+            all_docs.extend(valid_docs)
+            print(f"Успешно: {len(valid_docs)} фрагментов")
 
         except Exception as e:
             print(f"❌ Ошибка: {e}")
@@ -69,9 +97,10 @@ def split_documents(docs):
         separators=["\n\n", "\n", ". ", " ", ""],
     )
     chunks = splitter.split_documents(docs)
+
     for chunk in chunks:
-        source = chunk.metadata.get("source", "")
-        chunk.page_content = f"Документ: {source}\n{chunk.page_content}"
+        chunk.page_content = f"passage: {chunk.page_content}"
+
     return chunks
 
 def get_vector_store():
@@ -106,7 +135,9 @@ def index_documents(file_paths: list[str]):
 
 def ask(question: str) -> dict:
     vector_store = get_vector_store()
-    found_docs = vector_store.similarity_search(question, k=5)
+
+    search_query = f"query: {question}"
+    found_docs = vector_store.similarity_search(search_query, k=5)
 
     if not found_docs:
         return {"answer": "В документах нет информации об этом.", "local_images": []}
@@ -130,6 +161,10 @@ def ask(question: str) -> dict:
         3. Если ответа нет в тексте, скажи: "К сожалению, в моей базе знаний нет этой информации".
         4. Не пиши "Согласно контексту...". Сразу давай ответ.
         5. У проходных баллов всегда указывай год.
+
+        ПРАВИЛА РАБОТЫ С ИЗОБРАЖЕНИЯМИ:
+        Если пользователь просит показать фото, спрашивает про внешность человека (например, "кто декан", "как выглядит", "покажи"), или если изображение поможет лучше понять ответ про здание/место — добавь в самый конец своего ответа специальный тег [[SHOW_IMAGE]].
+        В остальных случаях (вопросы про баллы, сроки, дисциплины, факты) — НЕ добавляй этот тег.
         '''
     )
 
@@ -147,18 +182,20 @@ def ask(question: str) -> dict:
 
     response = llm.invoke(prompt.format(context=context, question=question))
 
+    raw_answer = response.content
+    show_image = "[[SHOW_IMAGE]]" in raw_answer
+
+    clean_answer = raw_answer.replace("[[SHOW_IMAGE]]", "").strip()
+
     local_images = []
-    q_lower = question.lower()
 
-    image_triggers = ["покажи", "фото", "фотографию", "портрет", "как выглядит", "кто декан", "кто заведует"]
-
-    if any(trigger in q_lower for trigger in image_triggers):
+    if show_image:
         for doc in found_docs:
             if "local_image" in doc.metadata:
                 local_images.append(doc.metadata["local_image"])
                 break
 
     return {
-        "answer": response.content,
+        "answer": clean_answer,
         "local_images": local_images
     }
